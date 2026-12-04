@@ -43,6 +43,7 @@ const MESSAGES = {
     descriptions: 'Descriptions',
     responseTypes: 'Response types',
     responseParameters: 'Response parameter definitions',
+    parameterDefinitions: 'Parameter definitions',
     search: 'Search',
     copied: 'Copied',
     followSnippet: 'Follow code snippet',
@@ -64,6 +65,7 @@ const MESSAGES = {
     descriptions: '字段描述',
     responseTypes: '响应类型',
     responseParameters: '响应参数定义',
+    parameterDefinitions: '参数定义',
     search: '搜索',
     copied: '已复制',
     followSnippet: '跟随代码片段',
@@ -140,6 +142,7 @@ const isObject = (value) => typeof value === 'object' && value !== null && !Arra
 const hasOwn = (value, key) => Object.prototype.hasOwnProperty.call(value, key)
 
 const STORAGE_KEY_DESCRIPTIONS = 'scalar.aspnetcore.response-docs.descriptions'
+const STORAGE_KEY_RESPONSE_TYPES_VISIBLE = 'scalar.aspnetcore.response-types.visible'
 
 const readBoolean = (key, fallback) => {
   try {
@@ -458,6 +461,7 @@ export const createResponseAnnotationsComponent = ({ runtime, messages }) => {
         resizeObserver: undefined,
         editor: undefined,
         scroller: undefined,
+        scrollTargets: [],
         onScroll: undefined,
         overlay: undefined,
         toggle: undefined,
@@ -503,7 +507,7 @@ export const createResponseAnnotationsComponent = ({ runtime, messages }) => {
     }
 
     const previewButton = [...section.querySelectorAll('button')].find(
-      (button) => (button.textContent || '').trim() === 'Preview',
+      (button) => /^(Preview|预览)$/i.test((button.textContent || '').trim()),
     )
     if (!previewButton) {
       return
@@ -548,11 +552,15 @@ export const createResponseAnnotationsComponent = ({ runtime, messages }) => {
   }
 
   const clearEditorState = (state) => {
+    for (const line of state.editor?.querySelectorAll('.cm-line') ?? []) {
+      line.removeAttribute('title')
+    }
     state.contentObserver?.disconnect()
     state.contentObserver = undefined
-    if (state.scroller && state.onScroll) {
-      state.scroller.removeEventListener('scroll', state.onScroll)
+    for (const target of state.scrollTargets ?? []) {
+      target.removeEventListener('scroll', state.onScroll)
     }
+    state.scrollTargets = []
     state.scroller = undefined
     state.onScroll = undefined
     state.resizeObserver?.disconnect()
@@ -566,7 +574,14 @@ export const createResponseAnnotationsComponent = ({ runtime, messages }) => {
     const state = stateOf(component)
     ensureToggle(component)
 
+    const clearTitles = () => {
+      for (const line of state.editor?.querySelectorAll('.cm-line') ?? []) {
+        line.removeAttribute('title')
+      }
+    }
+
     if (!state.showDescriptions) {
+      clearTitles()
       state.overlay?.remove()
       state.overlay = undefined
       return
@@ -590,7 +605,16 @@ export const createResponseAnnotationsComponent = ({ runtime, messages }) => {
       state.editor = editor
       state.scroller = scroller
       state.onScroll = () => schedule(component)
-      scroller.addEventListener('scroll', state.onScroll, { passive: true })
+      state.scrollTargets = []
+      for (let target = scroller; target && target !== document.body; target = target.parentElement) {
+        const overflowY = getComputedStyle(target).overflowY
+        if (target === scroller || overflowY === 'auto' || overflowY === 'scroll') {
+          target.addEventListener('scroll', state.onScroll, { passive: true })
+          state.scrollTargets.push(target)
+        }
+      }
+      window.addEventListener('scroll', state.onScroll, { passive: true })
+      state.scrollTargets.push(window)
       state.contentObserver = new MutationObserver(() => schedule(component))
       state.contentObserver.observe(content, { childList: true, subtree: true, characterData: true })
       if (typeof ResizeObserver !== 'undefined') {
@@ -610,6 +634,7 @@ export const createResponseAnnotationsComponent = ({ runtime, messages }) => {
     const operation = runtime.operation ?? component.operation
     const found = operation ? findResponseTypeSchema(operation, runtime.document) : undefined
     if (!found) {
+      clearTitles()
       state.overlay?.replaceChildren()
       return
     }
@@ -620,27 +645,25 @@ export const createResponseAnnotationsComponent = ({ runtime, messages }) => {
       return
     }
 
-    // CodeMirror renders only the visible part of a long body. Find the matching window of model lines instead of
-    // assuming that the first rendered line is the first line of the response.
-    let start = -1
-    for (let candidate = 0; candidate <= modelLines.length - domLines.length; candidate += 1) {
-      let matches = true
-      for (let index = 0; index < domLines.length; index += 1) {
-        if (domLines[index].textContent.trimEnd() !== modelLines[candidate + index].text.trimEnd()) {
-          matches = false
-          break
-        }
+    // CodeMirror only renders the visible window of a long body and can scroll in both directions. Match each
+    // rendered line by its text instead of requiring one contiguous window of model lines, so comments survive
+    // virtualization and scrolling.
+    const descriptionsByText = new Map()
+    for (const line of modelLines) {
+      if (!line.description) {
+        continue
       }
-      if (matches) {
-        start = candidate
-        break
+
+      const key = line.text.trimEnd()
+      const descriptions = descriptionsByText.get(key)
+      if (descriptions) {
+        descriptions.push(line.description)
+      } else {
+        descriptionsByText.set(key, [line.description])
       }
     }
 
-    if (start === -1) {
-      state.overlay?.replaceChildren()
-      return
-    }
+    const usedDescriptions = new Map()
 
     let overlay = state.overlay
     if (!overlay || !overlay.isConnected || overlay.parentElement !== scroller) {
@@ -661,30 +684,46 @@ export const createResponseAnnotationsComponent = ({ runtime, messages }) => {
     const scrollTop = scroller.scrollTop
     const scrollLeft = scroller.scrollLeft
 
-    for (let index = 0; index < domLines.length; index += 1) {
-      const description = modelLines[start + index].description
+    for (const line of domLines) {
+      line.removeAttribute('title')
+    }
+
+    for (let lineIndex = 0; lineIndex < domLines.length; lineIndex += 1) {
+      const line = domLines[lineIndex]
+      const key = line.textContent.trimEnd()
+      const descriptions = descriptionsByText.get(key)
+      if (!descriptions) {
+        continue
+      }
+
+      const used = usedDescriptions.get(key) ?? 0
+      const description = descriptions[Math.min(used, descriptions.length - 1)]
+      usedDescriptions.set(key, used + 1)
       if (!description) {
         continue
       }
 
-      const line = domLines[index]
+      line.title = description
+
       const range = document.createRange()
       range.selectNodeContents(line)
       const rects = [...range.getClientRects()]
       const rect = rects[rects.length - 1] ?? line.getBoundingClientRect()
-      const lineHeight = Number.parseFloat(getComputedStyle(line).lineHeight) || rect.height
+      const lineStyle = getComputedStyle(line)
+      const lineHeight = Number.parseFloat(lineStyle.lineHeight) || rect.height
       const top = rect.top - scrollerRect.top + scrollTop
       const textRight = rect.right - scrollerRect.left + scrollLeft
       const left = textRight + 12
       const available = scroller.clientWidth - textRight - 12
 
+      // There is no room for an inline comment. The full description remains available as the line's title.
       if (available < 24) {
         continue
       }
 
       const label = document.createElement('span')
       label.className = ANNOTATION_CLASS
-      label.dataset.lineIndex = String(index)
+      label.dataset.lineIndex = String(lineIndex)
       label.textContent = `// ${description}`
       label.title = description
       label.style.cssText = [
@@ -699,7 +738,8 @@ export const createResponseAnnotationsComponent = ({ runtime, messages }) => {
         'white-space:nowrap',
         'vertical-align:top',
         'color:var(--scalar-color-3, #888)',
-        'font-size:11px',
+        `font-family:${lineStyle.fontFamily}`,
+        `font-size:${lineStyle.fontSize}`,
         'cursor:default',
         'pointer-events:auto',
         'user-select:none',
@@ -1107,53 +1147,52 @@ const LANGUAGE_LABELS = {
   json: 'JSON',
 }
 
-const LANGUAGE_ORDER = [
-  'typescript',
-  'javascript',
-  'csharp',
-  'fsharp',
-  'c',
-  'clojure',
-  'dart',
-  'go',
-  'java',
-  'julia',
-  'kotlin',
-  'objectivec',
-  'ocaml',
-  'php',
-  'powershell',
-  'python',
-  'r',
-  'ruby',
-  'rust',
-  'swift',
-  'http',
+// Mirrors the client picker of the request code snippet: Scalar ships 22 targets and 42 clients. Keep this order and
+// the client titles in sync with packages/snippetz/src/clients.ts.
+const SNIPPET_CLIENT_GROUPS = [
+  { key: 'c', label: 'C', language: 'c', clients: ['Libcurl'] },
+  { key: 'csharp', label: 'C#', language: 'csharp', clients: ['HttpClient', 'RestSharp'] },
+  { key: 'clojure', label: 'Clojure', language: 'clojure', clients: ['clj-http'] },
+  { key: 'dart', label: 'Dart', language: 'dart', clients: ['Http'] },
+  { key: 'fsharp', label: 'F#', language: 'fsharp', clients: ['HttpClient'] },
+  { key: 'go', label: 'Go', language: 'go', clients: ['NewRequest'] },
+  { key: 'http', label: 'HTTP', language: 'http', clients: ['HTTP/1.1'] },
+  {
+    key: 'java',
+    label: 'Java',
+    language: 'java',
+    clients: ['AsyncHttp', 'java.net.http', 'OkHttp', 'Unirest'],
+  },
+  {
+    key: 'js',
+    label: 'JavaScript',
+    language: 'javascript',
+    clients: ['Fetch', 'Axios', 'ofetch', 'jQuery', 'XHR'],
+  },
+  { key: 'julia', label: 'Julia', language: 'julia', clients: ['HTTP.jl'] },
+  { key: 'kotlin', label: 'Kotlin', language: 'kotlin', clients: ['OkHttp'] },
+  { key: 'node', label: 'Node.js', language: 'javascript', clients: ['Fetch', 'Axios', 'ofetch', 'undici'] },
+  { key: 'objc', label: 'Objective-C', language: 'objectivec', clients: ['NSURLSession'] },
+  { key: 'ocaml', label: 'OCaml', language: 'ocaml', clients: ['Cohttp'] },
+  { key: 'php', label: 'PHP', language: 'php', clients: ['cURL', 'Guzzle', 'Laravel HTTP Client'] },
+  {
+    key: 'powershell',
+    label: 'PowerShell',
+    language: 'powershell',
+    clients: ['Invoke-WebRequest', 'Invoke-RestMethod'],
+  },
+  {
+    key: 'python',
+    label: 'Python',
+    language: 'python',
+    clients: ['http.client', 'Requests', 'aiohttp', 'HTTPX (Sync)', 'HTTPX (Async)'],
+  },
+  { key: 'r', label: 'R', language: 'r', clients: ['httr2'] },
+  { key: 'ruby', label: 'Ruby', language: 'ruby', clients: ['net::http'] },
+  { key: 'rust', label: 'Rust', language: 'rust', clients: ['reqwest'] },
+  { key: 'shell', label: 'Shell', language: 'http', clients: ['Curl', 'Wget', 'HTTPie'] },
+  { key: 'swift', label: 'Swift', language: 'swift', clients: ['NSURLSession'] },
 ]
-
-const LANGUAGE_CLIENTS = {
-  typescript: ['TypeScript'],
-  javascript: ['Fetch', 'XHR', 'jQuery', 'ofetch', 'Fetch (Node)', 'undici'],
-  csharp: ['HttpClient', 'RestSharp'],
-  fsharp: ['HttpClient'],
-  c: ['Libcurl'],
-  clojure: ['clj-http'],
-  dart: ['Http'],
-  go: ['NewRequest'],
-  java: ['OkHttp', 'Unirest', 'AsyncHttp', 'java.net.http'],
-  julia: ['HTTP.jl'],
-  kotlin: ['OkHttp'],
-  objectivec: ['NSURLSession'],
-  ocaml: ['Cohttp'],
-  php: ['cURL', 'Guzzle', 'Laravel HTTP Client'],
-  powershell: ['Invoke-RestMethod', 'Invoke-WebRequest'],
-  python: ['Requests', 'HTTPX (Sync)', 'HTTPX (Async)', 'aiohttp', 'http.client'],
-  r: ['httr2'],
-  ruby: ['net::http'],
-  rust: ['reqwest'],
-  swift: ['NSURLSession'],
-  http: ['HTTP/1.1', 'Curl', 'HTTPie', 'Wget'],
-}
 
 const collapseText = (value) => String(value ?? '').replace(/\s+/g, ' ').trim()
 
@@ -2769,9 +2808,11 @@ const syncCardVisibility = (component, host) => {
   const snippetButton = [...(panel?.querySelectorAll('button') ?? [])].find((button) =>
     (button.textContent || '').includes('Code Snippet'),
   )
+  const state = responseTypeStates.get(component)
 
-  // Keep the response definitions attached to the code snippet: if the snippet is collapsed, the card is hidden.
-  host.style.display = snippetButton?.getAttribute('aria-expanded') === 'false' ? 'none' : ''
+  // Keep the response definitions attached to the code snippet, and honor the page-level visibility setting.
+  host.style.display =
+    state?.visible === false || snippetButton?.getAttribute('aria-expanded') === 'false' ? 'none' : ''
 }
 
 export const createResponseTypesComponent = ({ runtime, messages }) => {
@@ -2848,23 +2889,6 @@ export const createResponseTypesComponent = ({ runtime, messages }) => {
         'font-family:var(--scalar-font, inherit)',
       ].join(';')
 
-      const search = document.createElement('input')
-      search.type = 'search'
-      search.placeholder = messages.search
-      search.setAttribute('aria-label', messages.search)
-      search.style.cssText = [
-        'width:100%',
-        'box-sizing:border-box',
-        'margin:0 0 6px',
-        'padding:4px 6px',
-        'border:1px solid var(--scalar-border-color, rgb(225, 225, 223))',
-        'border-radius:4px',
-        'background:var(--scalar-background-1, #fff)',
-        'color:var(--scalar-color-1, inherit)',
-        'font:inherit',
-        'font-size:13px',
-      ].join(';')
-
       const list = document.createElement('div')
       list.style.cssText = 'display:flex;flex-direction:column;gap:2px;'
 
@@ -2929,13 +2953,13 @@ export const createResponseTypesComponent = ({ runtime, messages }) => {
         return row
       }
 
-      const renderOptions = () => {
-        const query = search.value.trim().toLowerCase()
+      const renderGroups = () => {
         list.replaceChildren()
 
         list.appendChild(
           createRow(messages.followSnippet, !state.manual, () => {
             state.manual = undefined
+            state.manualGroup = undefined
             state.manualClient = undefined
             state.collapsed = false
             close()
@@ -2943,38 +2967,30 @@ export const createResponseTypesComponent = ({ runtime, messages }) => {
           }),
         )
 
-        const currentClient = snippetClientLabel()
-        const groups = LANGUAGE_ORDER.map((language) => ({
-          language,
-          label: LANGUAGE_LABELS[language],
-          clients: LANGUAGE_CLIENTS[language] ?? [LANGUAGE_LABELS[language]],
-        })).sort((left, right) => left.label.localeCompare(right.label))
+        const currentClient = snippetClientLabel().toLowerCase()
 
-        for (const group of groups) {
-          const clients = group.clients.filter(
-            (client) =>
-              !query || group.label.toLowerCase().includes(query) || client.toLowerCase().includes(query),
-          )
-          if (clients.length === 0) {
-            continue
-          }
-
+        for (const group of SNIPPET_CLIENT_GROUPS) {
           const header = document.createElement('div')
           header.textContent = group.label
           header.style.cssText =
             'padding:6px 8px 2px;font-size:11px;font-weight:600;line-height:1.4;color:var(--scalar-color-3, #888);'
           list.appendChild(header)
 
-          for (const client of clients) {
+          const groupLanguageCount = SNIPPET_CLIENT_GROUPS.filter(
+            (candidate) => candidate.language === group.language,
+          ).length
+
+          for (const client of group.clients) {
             const selected = state.manual
-              ? state.manual === group.language &&
-                (state.manualClient ?? group.clients[0]) === client
+              ? state.manualGroup === group.key && (state.manualClient ?? group.clients[0]) === client
               : effectiveLanguage(state) === group.language &&
-                currentClient.toLowerCase().includes(client.toLowerCase())
+                currentClient.includes(client.toLowerCase()) &&
+                (groupLanguageCount === 1 || currentClient.includes(group.label.toLowerCase()))
 
             list.appendChild(
               createRow(client, selected, () => {
                 state.manual = group.language
+                state.manualGroup = group.key
                 state.manualClient = client
                 state.collapsed = false
                 close()
@@ -2986,8 +3002,7 @@ export const createResponseTypesComponent = ({ runtime, messages }) => {
       }
 
       panel.style.zIndex = '2147483000'
-      search.addEventListener('input', renderOptions)
-      panel.append(search, list)
+      panel.append(list)
       // Use the popover top layer so the menu stays above the API client dialog and its sticky headers.
       panel.setAttribute('popover', 'manual')
       panel.style.left = '0px'
@@ -2997,7 +3012,7 @@ export const createResponseTypesComponent = ({ runtime, messages }) => {
 
       const rect = button.getBoundingClientRect()
       const width = 240
-      renderOptions()
+      renderGroups()
       const panelHeight = panel.offsetHeight
       const maxTop = Math.max(8, window.innerHeight - panelHeight - 8)
       let top = rect.bottom + 4
@@ -3034,11 +3049,80 @@ export const createResponseTypesComponent = ({ runtime, messages }) => {
       document.addEventListener('mousedown', onOutside, true)
       document.addEventListener('keydown', onKey, true)
       button.setAttribute('aria-expanded', 'true')
-      search.focus()
     }
 
     button.addEventListener('click', open)
     return wrapper
+  }
+
+  const ensureVisibilityToggle = (component) => {
+    const state = responseTypeStates.get(component)
+    if (!state) {
+      return
+    }
+
+    const root = document
+    const existing = root.querySelector('[data-scalar-response-types-toggle]')
+    if (existing) {
+      const input = existing.querySelector('input')
+      if (input) {
+        input.checked = state.visible !== false
+      }
+      return
+    }
+
+    const previewButton = [...root.querySelectorAll('button')].find((button) =>
+      /^(Preview|预览)$/i.test((button.textContent || '').trim()),
+    )
+    if (!previewButton) {
+      // The response tabs are mounted after the request card on first render. Retry briefly instead of leaving the
+      // setting unavailable for this operation.
+      state.toggleAttempt = (state.toggleAttempt ?? 0) + 1
+      if (state.toggleAttempt <= 20 && !state.toggleRetry) {
+        state.toggleRetry = window.setTimeout(() => {
+          state.toggleRetry = undefined
+          ensureVisibilityToggle(component)
+        }, 150)
+      }
+      return
+    }
+    state.toggleAttempt = 0
+
+    const label = document.createElement('label')
+    label.setAttribute('data-scalar-response-types-toggle', 'true')
+    label.style.cssText = [
+      'display:inline-flex',
+      'align-items:center',
+      'gap:6px',
+      'margin-right:12px',
+      'font-size:12px',
+      'color:var(--scalar-color-2, #6b6b69)',
+      'cursor:pointer',
+      'user-select:none',
+      'white-space:nowrap',
+    ].join(';')
+
+    const input = document.createElement('input')
+    input.type = 'checkbox'
+    input.checked = state.visible !== false
+    input.style.cssText = 'margin:0;accent-color:var(--scalar-color-accent, #0b6bcb);cursor:pointer;'
+    input.addEventListener('change', () => {
+      state.visible = input.checked
+      writeBoolean(STORAGE_KEY_RESPONSE_TYPES_VISIBLE, input.checked)
+      render(component)
+    })
+
+    const text = document.createElement('span')
+    text.textContent = messages.parameterDefinitions
+    label.append(input, text)
+
+    const descriptionsToggle = root.querySelector('[data-scalar-descriptions-toggle]')
+    if (descriptionsToggle?.parentElement) {
+      descriptionsToggle.after(label)
+    } else {
+      const tabGroup = previewButton.parentElement
+      tabGroup?.parentElement?.insertBefore(label, tabGroup)
+    }
   }
 
   const render = (component) => {
@@ -3047,8 +3131,16 @@ export const createResponseTypesComponent = ({ runtime, messages }) => {
       return
     }
 
-    const state = responseTypeStates.get(component) ?? { manual: undefined, detected: undefined, collapsed: true }
+    const state = responseTypeStates.get(component) ?? {
+      manual: undefined,
+      detected: undefined,
+      collapsed: true,
+      toggleAttempt: 0,
+      toggleRetry: undefined,
+      visible: readBoolean(STORAGE_KEY_RESPONSE_TYPES_VISIBLE, true),
+    }
     responseTypeStates.set(component, state)
+    ensureVisibilityToggle(component)
 
     const operation = component.operation
     const documentRef = runtime.document
@@ -3239,7 +3331,14 @@ export const createResponseTypesComponent = ({ runtime, messages }) => {
         return
       }
 
-      const state = responseTypeStates.get(this) ?? { manual: undefined, detected: undefined, collapsed: true }
+      const state = responseTypeStates.get(this) ?? {
+        manual: undefined,
+        detected: undefined,
+        collapsed: true,
+        toggleAttempt: 0,
+        toggleRetry: undefined,
+        visible: readBoolean(STORAGE_KEY_RESPONSE_TYPES_VISIBLE, true),
+      }
       responseTypeStates.set(this, state)
 
       const scope = findScope(host)
@@ -3286,6 +3385,7 @@ export const createResponseTypesComponent = ({ runtime, messages }) => {
           state.detected = next
           // A new snippet language wins over a manual pick so the card keeps following the snippet.
           state.manual = undefined
+          state.manualGroup = undefined
           state.manualClient = undefined
           render(this)
         }, 150)
@@ -3308,6 +3408,7 @@ export const createResponseTypesComponent = ({ runtime, messages }) => {
       const state = responseTypeStates.get(this)
       state?.observer?.disconnect()
       state?.copyObserver?.disconnect()
+      window.clearTimeout(state?.toggleRetry)
       if (state?.messageListener) {
         window.removeEventListener('scalar-aspnetcore:messages-changed', state.messageListener)
       }
@@ -4107,6 +4208,42 @@ const mountGlobalParameters = ({ messages }) => {
   observer.observe(document.body, { childList: true, subtree: true })
 }
 
+const hideDeveloperToolbarActions = () => {
+  if (typeof window === 'undefined') {
+    return
+  }
+
+  const isHiddenAction = (text) =>
+    /^(分享|share)$/i.test(text) ||
+    /^(生成\s*sdk|generate\s*sdk)$/i.test(text) ||
+    /^(部署.*|deploy.*)$/i.test(text)
+
+  let scheduled = false
+  const apply = () => {
+    for (const toolbar of document.querySelectorAll('.references-shell-toolbar, .api-reference-toolbar')) {
+      for (const button of toolbar.querySelectorAll('button')) {
+        if (isHiddenAction((button.textContent || '').replace(/\s+/g, ' ').trim())) {
+          button.style.display = 'none'
+        }
+      }
+    }
+  }
+
+  apply()
+  const observer = new MutationObserver(() => {
+    if (scheduled) {
+      return
+    }
+
+    scheduled = true
+    window.setTimeout(() => {
+      scheduled = false
+      apply()
+    }, 100)
+  })
+  observer.observe(document.body, { childList: true, subtree: true })
+}
+
 const createClientPlugin = (runtime, messages, features) => {
   const plugin = {
     hooks: {
@@ -4228,6 +4365,10 @@ export const createEnhancementsPlugin = ({
     mountGlobalParameters({ messages })
   }
 
+  if (typeof window !== 'undefined') {
+    hideDeveloperToolbarActions()
+  }
+
   return {
     name: PLUGIN_NAME,
     extensions: [],
@@ -4239,8 +4380,12 @@ export const createEnhancementsPlugin = ({
           runtime.preferredLanguage = preferred
         }
 
-        const configuredLanguage = context.config?.language
-        if (typeof configuredLanguage === 'string' && configuredLanguage.trim()) {
+        const configuredLanguage =
+          (typeof context.config?.localization?.locale === 'string' &&
+            context.config.localization.locale.trim()) ||
+          (typeof context.config?.language === 'string' && context.config.language.trim()) ||
+          (typeof context.config?.locale === 'string' && context.config.locale.trim())
+        if (configuredLanguage) {
           Object.assign(messages, resolveMessages(configuredLanguage))
           window.dispatchEvent(new Event('scalar-aspnetcore:messages-changed'))
         }

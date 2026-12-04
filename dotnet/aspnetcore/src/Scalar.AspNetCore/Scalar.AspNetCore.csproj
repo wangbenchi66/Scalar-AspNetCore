@@ -5,8 +5,16 @@
   </PropertyGroup>
 
   <PropertyGroup>
-    <Title>Scalar.AspNetCore</Title>
-    <Description>Generate beautiful interactive API documentation from OpenAPI/Swagger documents.</Description>
+    <PackageId>ScalarPro.AspNetCore</PackageId>
+    <Title>ScalarPro.AspNetCore</Title>
+    <Authors>wangbenchi66</Authors>
+    <Version>1.0.1</Version>
+    <Description>Scalar API Reference for ASP.NET Core with response documentation, response parameter definitions, last-request restore, and global parameters.</Description>
+    <RepositoryUrl>https://github.com/wangbenchi66/Scalar-AspNetCore</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/wangbenchi66/Scalar-AspNetCore</PackageProjectUrl>
+    <PackageReleaseNotes>https://github.com/wangbenchi66/Scalar-AspNetCore</PackageReleaseNotes>
+    <PackageTags>Scalar;OpenAPI;Swagger;API Reference;Pro</PackageTags>
+    <PackageReadmeFile>PACKAGE_README.md</PackageReadmeFile>
   </PropertyGroup>
 
   <PropertyGroup>
@@ -32,7 +40,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="..\..\README.md">
+    <None Include="..\..\PACKAGE_README.md">
       <Pack>True</Pack>
       <PackagePath>\</PackagePath>
     </None>
@@ -56,6 +64,16 @@
     -->
     <EmbeddedResource Include="StaticAssets/scalar.enhancements.js">
       <LogicalName>Scalar.AspNetCore.scalar.enhancements.js</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+
+  <!--
+    Release builds normally use pre-compressed *.gz assets. When those files are absent (for example when packing
+    this fork locally), embed the original files under the "Uncompressed." fallback name that ScalarStaticAssets reads.
+  -->
+  <ItemGroup Condition="'$(Configuration)' == 'Release' And !Exists('$(MSBuildProjectDirectory)/StaticAssets/scalar.aspnetcore.js.gz')">
+    <EmbeddedResource Include="StaticAssets/*.js;StaticAssets/*.svg" Exclude="StaticAssets/*test.js;StaticAssets/scalar.enhancements.js">
+      <LogicalName>$(StaticAssetsLogicalNamePrefix).Uncompressed.%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>
   </ItemGroup>
 

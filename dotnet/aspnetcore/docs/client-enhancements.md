@@ -117,9 +117,8 @@ The card supports every language target that the request code snippet offers:
 - The card **defaults to the language of the configured default client** (`WithDefaultHttpClient`) and follows the
   request code snippet. Switching the snippet, for example from `C# HttpClient` to `Java OkHttp`, switches the
   generated type definition.
-- The language selector matches the request snippet's client picker: a searchable popover grouped by language, with the
-  language's clients as options. Selecting any client uses that language. It can be set to `Follow code snippet` or
-  to a specific language.
+- The language selector mirrors the request snippet's client picker: the same 22 targets and 42 clients, grouped by
+  target in the same order, with no search box. Selecting any client uses that target's language.
 - The generated code uses the same highlight.js theme classes as the request code snippet, so it is colored per
   language in light and dark mode.
 - Languages without a type system (`Shell`, `HTTP`) show a JSON example generated from the schema instead of a type
@@ -173,8 +172,9 @@ the sidebar global parameters editor.
 - Only documented fields get a comment. Undocumented fields still appear in the response body.
 - Comments are drawn in an overlay next to the code preview. They are not part of the response body, the `Raw` view
   is unchanged, and copying the body keeps the original JSON only.
-- A comment that does not fit is truncated. Hover it for the full description; the code area never scrolls because of
-  a comment.
+- A comment that does not fit is truncated. Hover it for the full description. When the field line leaves no room on
+  the right, no inline comment is drawn; hover the field line itself for the full description. The code area never
+  scrolls because of a comment.
 - Descriptions are rendered as plain text. Markdown formatting inside a description is not interpreted.
 - The response parameter definition card detects the snippet language from the generated code's highlight class,
   then from the client label and code. Java and Kotlin snippets both use OkHttp, so the highlight class wins; when
