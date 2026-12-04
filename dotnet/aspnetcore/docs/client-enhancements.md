@@ -126,6 +126,9 @@ The card supports every language target that the request code snippet offers:
   definition. JavaScript uses JSDoc `@typedef` comments.
 - The card uses the success response schema (`200`, otherwise the first `2xx`, otherwise `default`) and the `Copy`
   button copies the generated code.
+- Type names are shortened for display: the root type follows the operation ID (for example
+  `GetFundInfoV1HomeGetProductRes`), nested types keep only their business name, and assembly metadata such as
+  `Version`, `Culture`, `PublicKeyToken`, and `List` wrappers is removed.
 
 The generated code contains type definitions only: it does not include JSON serialization code, HTTP calls, or
 annotations beyond the ones that are required to map the JSON names (`JsonPropertyName`, `json:"..."`,

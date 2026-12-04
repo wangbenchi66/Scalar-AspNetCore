@@ -814,6 +814,100 @@ export const createResponseAnnotationsComponent = ({ runtime, messages }) => {
 // ---------------------------------------------------------------------------
 
 /** Turns an arbitrary schema name into a PascalCase identifier. */
+const stripAssemblyMetadata = (value) =>
+  String(value ?? '').replace(/,\s*(Version|Culture|PublicKeyToken)=[^,\]]+/gi, '')
+
+const splitGenericType = (value) => {
+  const start = value.indexOf('<')
+  if (start === -1) {
+    return { base: value, arguments: [] }
+  }
+
+  let depth = 0
+  let end = -1
+  for (let index = start; index < value.length; index += 1) {
+    if (value[index] === '<') {
+      depth += 1
+    } else if (value[index] === '>') {
+      depth -= 1
+      if (depth === 0) {
+        end = index
+        break
+      }
+    }
+  }
+
+  if (end === -1) {
+    return { base: value, arguments: [] }
+  }
+
+  const body = value.slice(start + 1, end)
+  const argumentsList = []
+  let argumentDepth = 0
+  let current = ''
+  for (const character of body) {
+    if (character === '<') {
+      argumentDepth += 1
+    } else if (character === '>') {
+      argumentDepth -= 1
+    }
+
+    if (character === ',' && argumentDepth === 0) {
+      argumentsList.push(current.trim())
+      current = ''
+    } else {
+      current += character
+    }
+  }
+  if (current.trim()) {
+    argumentsList.push(current.trim())
+  }
+
+  return { base: value.slice(0, start), arguments: argumentsList }
+}
+
+const simpleTypeSegment = (value) => {
+  const segment = String(value ?? '')
+    .split(/[.+/]/)
+    .filter(Boolean)
+    .pop()
+  return sanitizeTypeName(String(segment ?? '').replace(/`\d+/g, ''))
+}
+
+/**
+ * Turns a Swashbuckle component key into a readable type name. Assembly qualification and collection wrappers are
+ * display details, not part of the response contract, so they are removed while $ref resolution keeps the original key.
+ */
+const displayTypeName = (value) => {
+  const key = stripAssemblyMetadata(value)
+    .replace(/\[\[/g, '<')
+    .replace(/\]\]/g, '>')
+    .replace(/[\[\]]/g, '')
+  const { base, arguments: argumentsList } = splitGenericType(key)
+  const baseName = simpleTypeSegment(base)
+  const collectionNames = new Set([
+    'List',
+    'IList',
+    'IEnumerable',
+    'ICollection',
+    'Collection',
+    'HashSet',
+    'ReadOnlyCollection',
+    'Task',
+    'Nullable',
+  ])
+
+  if (argumentsList.length === 1 && collectionNames.has(baseName)) {
+    return displayTypeName(argumentsList[0])
+  }
+
+  if (argumentsList.length === 0) {
+    return baseName
+  }
+
+  return `${baseName}Of${argumentsList.map(displayTypeName).join('And')}`
+}
+
 const sanitizeTypeName = (value, fallback = 'Response') => {
   const parts = String(value ?? '')
     .replace(/[^A-Za-z0-9]+/g, ' ')
@@ -858,7 +952,7 @@ const refNameOf = (node) => {
     // Keep the raw segment when it is not percent-encoded.
   }
 
-  return sanitizeTypeName(decoded)
+  return displayTypeName(decoded)
 }
 
 /** Returns the reference string when a union has exactly one reference branch, as in `oneOf: [null, $ref]`. */
@@ -949,12 +1043,12 @@ export const buildTypeModel = (schema, document, options = {}) => {
     return unique
   }
 
-  const typeOf = (node, hint, depth = 0) => {
+  const typeOf = (node, hint, depth = 0, isRoot = false) => {
     if (depth > 12) {
       return { kind: 'primitive', name: 'unknown' }
     }
 
-    const refName = refNameOf(node) ?? singleRefNameOf(node)
+    const refName = isRoot ? undefined : (refNameOf(node) ?? singleRefNameOf(node))
     const resolved = normalizeSchema(node, document)
     if (!resolved) {
       return { kind: 'primitive', name: 'unknown' }
@@ -1027,9 +1121,10 @@ export const buildTypeModel = (schema, document, options = {}) => {
     return { kind: 'ref', name: safeName }
   }
 
-  const rootName =
-    refNameOf(schema) ?? sanitizeTypeName(normalizeSchema(schema, document)?.title, options.rootName ?? 'Response')
-  const root = typeOf(schema, rootName)
+  const rootName = sanitizeTypeName(
+    options.rootName ?? refNameOf(schema) ?? normalizeSchema(schema, document)?.title ?? 'Response',
+  )
+  const root = typeOf(schema, rootName, 0, true)
 
   return {
     root,
@@ -2652,9 +2747,28 @@ const findSnippetLanguage = (root, ownHost) => {
   return detectLanguageFromCode(snippets.map((element) => element.textContent ?? '').join('\n'))
 }
 
+const operationTypeToken = (token) => {
+  if (/^[A-Z0-9]+$/.test(token)) {
+    return `${token.charAt(0)}${token.slice(1).toLowerCase()}`
+  }
+  return `${token.charAt(0).toUpperCase()}${token.slice(1)}`
+}
+
 const rootTypeName = (operation) => {
-  const operationId = operation?.operationId
-  return operationId ? `${sanitizeTypeName(operationId)}Response` : 'Response'
+  const source =
+    (typeof operation?.operationId === 'string' && operation.operationId) ||
+    `${operation?.method ?? ''} ${operation?.path ?? ''}`
+  const name = String(source)
+    .split(/[^A-Za-z0-9]+/)
+    .filter(Boolean)
+    .map(operationTypeToken)
+    .join('')
+
+  if (!name) {
+    return 'Response'
+  }
+
+  return /Res$/.test(name) ? name : `${name}Res`
 }
 
 /** Finds the request panel that hosts the card. */

@@ -60,6 +60,7 @@ app.MapScalarApiReference(options => options
 - 复制按钮与代码片段一致，复制成功后显示 `Copied`。
 - 响应标签栏提供 `参数定义` 复选框，可显示或隐藏该卡片；状态保存在浏览器本地。
 - 开启 Scalar 开发者工具栏时，只保留 `配置`，自动隐藏 `分享`、`生成 SDK`、`部署` 三个按钮。
+- 类型名按接口缩短：根类型使用 `operationId` 生成 `Get...Res`，嵌套 DTO 只保留业务名，移除程序集 `Version`、`Culture`、`PublicKeyToken` 和 `List` 包装。
 
 ### 3. 上次请求恢复
 
