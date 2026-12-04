@@ -47,8 +47,9 @@ restores what was sent. The snapshot uses the Scalar request structure:
 - no automatic expiry.
 
 The cache is written before a request is sent and read when the operation is opened again. Values are only written
-into empty fields, so examples and defaults from the API description are not overwritten. Parameters that no longer
-exist in the document are skipped, and a request body is restored only when the body editor is still empty.
+into empty fields, so examples and defaults from the API description are not overwritten. A parameter that is no
+longer defined in the document is restored into an empty row of the matching section when the panel provides one, and
+a request body is restored only when the body editor is still empty.
 
 Authentication values (`Authorization`, `X-Api-Key`, and the `security` entries) are cached as well, following
 Knife4j's request cache. They are stored in the browser's `localStorage` under
@@ -183,8 +184,9 @@ the sidebar global parameters editor.
 - Types that the schema does not describe map to the language's dynamic type (`unknown`, `object`, `Any`,
   `serde_json::Value`, `dynamic`).
 - The last-request cache is browser-local and is restored through the request builder UI. If a Scalar update changes
-  that UI, fields that cannot be found are skipped instead of being guessed. There is no automatic expiry; clear the
-  `ScalarAspNetCoreCacheApi:*` keys in `localStorage` to reset it.
+  that UI, missing parameters are placed in empty rows when the section provides one; fields that cannot be found are
+  skipped instead of being guessed. There is no automatic expiry; clear the `ScalarAspNetCoreCacheApi:*` keys in
+  `localStorage` to reset it.
 - Request files are not cached; a file parameter is restored as an empty value.
 - Global parameters are kept in `localStorage` in plain text. Treat the browser profile as a place that can hold
   credentials such as `Authorization` values.

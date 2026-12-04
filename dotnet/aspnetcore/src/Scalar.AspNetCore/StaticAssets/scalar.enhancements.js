@@ -3495,10 +3495,15 @@ const readCurrentRequestTarget = () => {
   }
 
   const text = bar.textContent || ''
-  const method = (text.match(/^(GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD|TRACE)\b/) ?? [])[1]
-  let path = bar.querySelector('.endpoint-path')?.textContent?.trim()
+  const leaves = [...bar.querySelectorAll('*')].filter((element) => element.children.length === 0)
+  const methodElement = leaves.find((element) =>
+    /^(GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD|TRACE)$/i.test((element.textContent || '').trim()),
+  )
+  const pathElement = leaves.find((element) => (element.textContent || '').trim().startsWith('/'))
+  let path = bar.querySelector('.endpoint-path')?.textContent?.trim() ?? pathElement?.textContent?.trim()
+  const method = methodElement?.textContent?.trim() || (text.match(/^(GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD|TRACE)\b/) ?? [])[1]
   if (!path) {
-    path = (text.match(/^(?:GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD|TRACE)\s*(\/.+?)(?:Copy URL|Send|$)/) ?? [])[1]
+    path = (text.match(/^(?:GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD|TRACE)\s*(\/.+?)(?:复制 URL|Copy URL|发送|Send|$)/) ?? [])[1]
   }
 
   return path && method ? { method: method.toLowerCase(), path: path.trim() } : undefined
@@ -3506,31 +3511,41 @@ const readCurrentRequestTarget = () => {
 
 
 const findRequestPanel = () => {
-  const sendButton = [...document.querySelectorAll('button')].find((button) =>
-    /Send (get|post|put|patch|delete|options|head|trace) request to/i.test(button.textContent || ''),
-  )
+  const addressBar = document.querySelector('.address-bar-bg-states')
+  const sendButton = [...document.querySelectorAll('button')].find((button) => {
+    const text = (button.textContent || '').replace(/\s+/g, ' ')
+    return (
+      /Send (get|post|put|patch|delete|options|head|trace) request to/i.test(text) ||
+      /发送.*\b(get|post|put|patch|delete|options|head|trace)\b.*请求/i.test(text)
+    )
+  })
+  const anchor = addressBar ?? sendButton
 
-  if (!sendButton) {
+  if (!anchor) {
     return undefined
   }
 
   return (
-    sendButton.closest('[role="dialog"], .scalar-container, .scalar-app') ??
-    sendButton.closest('[role="tabpanel"]') ??
+    anchor.closest('[role="dialog"], .scalar-container, .scalar-app') ??
+    anchor.closest('[role="tabpanel"]') ??
     document.body
   )
 }
 
+const isKeyEditor = (editor) => /(key|键)/i.test(editor.getAttribute('aria-label') || '')
+const isValueEditor = (editor) => /(value|值)/i.test(editor.getAttribute('aria-label') || '')
+
 const findKeyEditor = (panel, name) =>
   [...panel.querySelectorAll('.code-input-lite__editor')].find(
-    (editor) =>
-      (editor.getAttribute('aria-label') || '').includes('Key') && (editor.textContent || '').trim() === name,
+    (editor) => isKeyEditor(editor) && (editor.textContent || '').trim() === name,
   )
 
 const findValueEditor = (keyEditor) => {
   let node = keyEditor
   for (let level = 0; node && level < 6; level += 1) {
-    const value = node.querySelector?.('.code-input-lite__editor[aria-label=" Value"]')
+    const value = [...(node.querySelectorAll?.('.code-input-lite__editor') ?? [])].find(
+      (editor) => editor !== keyEditor && isValueEditor(editor),
+    )
     if (value) {
       return value
     }
@@ -3585,18 +3600,43 @@ const toPairs = (value) => {
   return Object.entries(value ?? {})
 }
 
-const restoreRows = (panel, entries) => {
+const findSectionTable = (panel, labels) => {
+  if (!labels) {
+    return panel
+  }
+
+  return [...panel.querySelectorAll('.scalar-data-table')].find((table) => {
+    const section = table.closest('section') ?? table.parentElement?.parentElement
+    const text = section?.textContent || ''
+    return labels.some((label) => text.includes(label))
+  })
+}
+
+const restoreRows = (panel, entries, sectionLabels) => {
   for (const [name, value] of toPairs(entries)) {
     if (!name || value === undefined || value === null || value === '') {
       continue
     }
 
-    const keyEditor = findKeyEditor(panel, name)
+    const table = findSectionTable(panel, sectionLabels)
+    const scope = table ?? panel
+    let keyEditor = findKeyEditor(scope, name)
+    let added = false
+    if (!keyEditor) {
+      keyEditor = [...scope.querySelectorAll('.code-input-lite__editor')].find(
+        (editor) => isKeyEditor(editor) && (editor.textContent || '').trim() === '',
+      )
+      if (keyEditor) {
+        added = setEditorText(keyEditor, String(name))
+      }
+    }
+
     if (!keyEditor) {
       continue
     }
 
-    setEditorText(findValueEditor(keyEditor), String(value))
+    const currentKeyEditor = added ? (findKeyEditor(scope, String(name)) ?? keyEditor) : keyEditor
+    setEditorText(findValueEditor(currentKeyEditor), String(value))
   }
 }
 
@@ -3654,10 +3694,10 @@ const restoreBody = (panel, body) => {
 }
 
 const applyRequestSnapshot = (panel, snapshot, state) => {
-  restoreRows(panel, snapshot.query)
-  restoreRows(panel, snapshot.headers)
-  restoreRows(panel, snapshot.cookies)
-  restoreRows(panel, snapshot.path?.variables)
+  restoreRows(panel, snapshot.query, ['查询参数', 'Query Parameters'])
+  restoreRows(panel, snapshot.headers, ['请求头', 'Headers'])
+  restoreRows(panel, snapshot.cookies, ['Cookie'])
+  restoreRows(panel, snapshot.path?.variables, ['变量', 'Variables'])
 
   restoreSecurity(panel, snapshot.security)
 
