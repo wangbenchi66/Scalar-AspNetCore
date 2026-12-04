@@ -314,4 +314,51 @@ public static partial class ScalarOptionsExtensions
         options.DynamicNonce = true;
         return options;
     }
+
+    /// <summary>
+    /// Enables the optional client-side enhancements that this package serves to the Scalar API reference.
+    /// </summary>
+    /// <param name="options">The <see cref="ScalarOptions" /> to configure.</param>
+    /// <param name="configureEnhancements">An optional action to configure the <see cref="ClientEnhancementsOptions" />.</param>
+    /// <returns>The configured <see cref="ScalarOptions" />.</returns>
+    /// <remarks>
+    /// The enhancements are a browser plugin that is registered through <see cref="ScalarOptions.PluginUrls" />, so the Scalar
+    /// bundle and the generated HTML stay unchanged. The plugin is served by this package next to the Scalar assets; its URL
+    /// is relative and resolves against the page that hosts the API reference.
+    /// <br />
+    /// Calling this method more than once replaces the previously registered enhancements URL instead of adding a duplicate.
+    /// </remarks>
+    public static ScalarOptions EnableClientEnhancements(this ScalarOptions options, Action<ClientEnhancementsOptions>? configureEnhancements = null)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        var enhancements = new ClientEnhancementsOptions();
+        configureEnhancements?.Invoke(enhancements);
+
+        // Copy first: callers may have assigned a fixed-size collection.
+        var pluginUrls = options.PluginUrls is null ? new List<string>() : new List<string>(options.PluginUrls);
+
+        // Keep repeated calls idempotent and allow disabling an earlier registration.
+        for (var index = pluginUrls.Count - 1; index >= 0; index--)
+        {
+            if (IsClientEnhancementsPluginUrl(pluginUrls[index]))
+            {
+                pluginUrls.RemoveAt(index);
+            }
+        }
+
+        var pluginUrl = ClientEnhancementsPluginUrl.Build(enhancements);
+        if (!string.IsNullOrEmpty(pluginUrl))
+        {
+            pluginUrls.Add(pluginUrl);
+        }
+
+        options.PluginUrls = pluginUrls;
+        return options;
+    }
+
+    private static bool IsClientEnhancementsPluginUrl(string? pluginUrl) =>
+        pluginUrl is not null &&
+        (string.Equals(pluginUrl, ScalarEndpointRouteBuilderExtensions.ScalarEnhancementsFile, StringComparison.Ordinal) ||
+         pluginUrl.StartsWith($"{ScalarEndpointRouteBuilderExtensions.ScalarEnhancementsFile}?", StringComparison.Ordinal));
 }

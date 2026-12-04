@@ -17,6 +17,7 @@ public static class ScalarEndpointRouteBuilderExtensions
     private const string DefaultEndpointPrefix = "/scalar";
     internal const string ScalarJavaScriptFile = "scalar.js";
     private const string ScalarJavaScriptHelperFile = "scalar.aspnetcore.js";
+    internal const string ScalarEnhancementsFile = "scalar.enhancements.js";
     private const string ScalarFavicon = "favicon.svg";
 
     /// <summary>
@@ -231,6 +232,7 @@ public static class ScalarEndpointRouteBuilderExtensions
     {
         endpoints.MapGet(ScalarJavaScriptFile, static (HttpContext httpContext) => HandleStaticAsset(ScalarJavaScriptFile, httpContext, MediaTypeNames.Text.JavaScript)).AllowAnonymous();
         endpoints.MapGet(ScalarJavaScriptHelperFile, static (HttpContext httpContext) => HandleStaticAsset(ScalarJavaScriptHelperFile, httpContext, MediaTypeNames.Text.JavaScript)).AllowAnonymous();
+        endpoints.MapGet(ScalarEnhancementsFile, static (HttpContext httpContext) => HandleClientEnhancementsAsset(httpContext)).AllowAnonymous();
         endpoints.MapGet(ScalarFavicon, static (HttpContext httpContext) => HandleStaticAsset(ScalarFavicon, httpContext, MediaTypeNames.Image.Svg)).AllowAnonymous();
     }
 
@@ -260,6 +262,31 @@ public static class ScalarEndpointRouteBuilderExtensions
         }
 
         return Results.Stream(asset.Stream, contentType, entityTag: new EntityTagHeaderValue(asset.ETag, true));
+    }
+
+    private static IResult HandleClientEnhancementsAsset(HttpContext httpContext)
+    {
+        httpContext.Response.Headers.CacheControl = "no-cache";
+        httpContext.Response.Headers.Append(HeaderNames.Vary, HeaderNames.AcceptEncoding);
+
+        var etag = ClientEnhancementsAsset.ETag;
+        if (httpContext.Request.Headers.IfNoneMatch.ToString() == etag)
+        {
+            return Results.StatusCode(StatusCodes.Status304NotModified);
+        }
+
+        // The plugin is embedded uncompressed, so the compressed variant is created on first use instead of shipping a
+        // second embedded copy or relying on the packaging pipeline to gzip the file.
+        var gzipAccepted = httpContext.Request.IsGzipAccepted();
+        if (gzipAccepted)
+        {
+            httpContext.Response.Headers.ContentEncoding = "gzip";
+        }
+
+        return Results.Bytes(
+            gzipAccepted ? ClientEnhancementsAsset.GzipContent : ClientEnhancementsAsset.Content,
+            MediaTypeNames.Text.JavaScript,
+            entityTag: new EntityTagHeaderValue(etag, true));
     }
 
     private static bool ShouldRedirectToTrailingSlash(HttpContext httpContext, string? documentName, [NotNullWhen(true)] out string? redirectUrl)

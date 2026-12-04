@@ -5,6 +5,7 @@ Welcome to the documentation for the `Scalar.AspNetCore` package. This guide pro
 ## Table of Contents
 - [`Scalar.AspNetCore`](./scalar-vs-generators.md)
 - [Authentication](./authentication.md)
+- [Client Enhancements](./client-enhancements.md)
 - [Multiple OpenAPI Documents](./multiple-openapi-documents.md)
 - [Multiple Scalar API References](./multiple-scalar-api-references.md)
 - [SubPath Deployment](./subpath-deployment.md)
