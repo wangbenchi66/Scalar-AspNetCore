@@ -53,8 +53,10 @@ a request body is restored only when the body editor is still empty.
 
 Authentication values (`Authorization`, `X-Api-Key`, and the `security` entries) are cached as well, following
 Knife4j's request cache. They are stored in the browser's `localStorage` under
-`ScalarAspNetCoreCacheApi:<document>:<method>:<path>`, so avoid long-lived credentials when several people share a
-browser profile.
+`ScalarAspNetCoreCacheApi:<document-identity>:<method>:<path>`, where the document identity prefers the document
+slug/name or its source server and falls back to the page path. Legacy entries keyed by the document title and version
+are still read, so changing the title or version does not invalidate an existing cache. Avoid long-lived credentials
+when several people share a browser profile.
 
 ## Global parameters
 

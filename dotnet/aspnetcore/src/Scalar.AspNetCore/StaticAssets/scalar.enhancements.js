@@ -3562,11 +3562,34 @@ export const serializeRequestBuilder = (builder) => ({
   cache: builder?.cache ?? 'default',
 })
 
-const requestDocumentKey = (documentRef) =>
+const REQUEST_SECTION_TABLE_INDEX = {
+  path: 0,
+  variables: 0,
+  cookie: 1,
+  header: 2,
+  headers: 2,
+  query: 3,
+}
+
+const requestDocumentKey = (documentRef) => {
+  const explicit =
+    documentRef?.slug ??
+    documentRef?.name ??
+    documentRef?.['x-scalar-active-document'] ??
+    documentRef?.['x-scalar-document-name']
+  if (typeof explicit === 'string' && explicit.trim()) {
+    return explicit.trim()
+  }
+
+  const source = documentRef?.servers?.find((server) => typeof server?.url === 'string')?.url ?? ''
+  return `${window.location.pathname}|${source}`
+}
+
+const legacyRequestDocumentKey = (documentRef) =>
   `${window.location.pathname}|${documentRef?.info?.title ?? ''}|${documentRef?.info?.version ?? ''}`
 
-const requestCacheKey = (documentRef, method, path) =>
-  `${REQUEST_CACHE_PREFIX}:${requestDocumentKey(documentRef)}:${String(method).toLowerCase()}:${path}`
+const requestCacheKey = (documentRef, method, path, legacy = false) =>
+  `${REQUEST_CACHE_PREFIX}:${legacy ? legacyRequestDocumentKey(documentRef) : requestDocumentKey(documentRef)}:${String(method).toLowerCase()}:${path}`
 
 const saveRequestCache = (documentRef, builder) => {
   try {
@@ -3590,13 +3613,17 @@ const saveRequestCache = (documentRef, builder) => {
 
 const loadRequestCache = (documentRef, method, path) => {
   try {
-    const raw = window.localStorage.getItem(requestCacheKey(documentRef, method, path))
-    if (!raw) {
-      return undefined
+    for (const legacy of [false, true]) {
+      const raw = window.localStorage.getItem(requestCacheKey(documentRef, method, path, legacy))
+      if (!raw) {
+        continue
+      }
+
+      const snapshot = JSON.parse(raw)
+      return snapshot && typeof snapshot === 'object' ? snapshot : undefined
     }
 
-    const snapshot = JSON.parse(raw)
-    return snapshot && typeof snapshot === 'object' ? snapshot : undefined
+    return undefined
   } catch {
     return undefined
   }
@@ -3714,25 +3741,23 @@ const toPairs = (value) => {
   return Object.entries(value ?? {})
 }
 
-const findSectionTable = (panel, labels) => {
-  if (!labels) {
+const findSectionTable = (panel, section) => {
+  const index = REQUEST_SECTION_TABLE_INDEX[section]
+  if (index === undefined) {
     return panel
   }
 
-  return [...panel.querySelectorAll('.scalar-data-table')].find((table) => {
-    const section = table.closest('section') ?? table.parentElement?.parentElement
-    const text = section?.textContent || ''
-    return labels.some((label) => text.includes(label))
-  })
+  const tables = [...panel.querySelectorAll('.scalar-data-table')]
+  return tables[index] ?? panel
 }
 
-const restoreRows = (panel, entries, sectionLabels) => {
+const restoreRows = (panel, entries, section) => {
   for (const [name, value] of toPairs(entries)) {
     if (!name || value === undefined || value === null || value === '') {
       continue
     }
 
-    const table = findSectionTable(panel, sectionLabels)
+    const table = findSectionTable(panel, section)
     const scope = table ?? panel
     let keyEditor = findKeyEditor(scope, name)
     let added = false
@@ -3808,10 +3833,10 @@ const restoreBody = (panel, body) => {
 }
 
 const applyRequestSnapshot = (panel, snapshot, state) => {
-  restoreRows(panel, snapshot.query, ['查询参数', 'Query Parameters'])
-  restoreRows(panel, snapshot.headers, ['请求头', 'Headers'])
-  restoreRows(panel, snapshot.cookies, ['Cookie'])
-  restoreRows(panel, snapshot.path?.variables, ['变量', 'Variables'])
+  restoreRows(panel, snapshot.query, 'query')
+  restoreRows(panel, snapshot.headers, 'header')
+  restoreRows(panel, snapshot.cookies, 'cookie')
+  restoreRows(panel, snapshot.path?.variables, 'path')
 
   restoreSecurity(panel, snapshot.security)
 

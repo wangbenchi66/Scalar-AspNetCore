@@ -1,2 +1,1 @@
-# JavaScript asset copied with `pnpm copy:standalone`
-/src/Scalar.AspNetCore/StaticAssets/scalar.js
+# scalar.js is committed so local NuGet builds include the standalone bundle.

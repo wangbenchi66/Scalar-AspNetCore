@@ -8,7 +8,7 @@
     <PackageId>ScalarPro.AspNetCore</PackageId>
     <Title>ScalarPro.AspNetCore</Title>
     <Authors>wangbenchi66</Authors>
-    <Version>1.0.2</Version>
+    <Version>1.0.4</Version>
     <Description>Scalar API Reference for ASP.NET Core with response documentation, response parameter definitions, last-request restore, and global parameters.</Description>
     <RepositoryUrl>https://github.com/wangbenchi66/Scalar-AspNetCore</RepositoryUrl>
     <PackageProjectUrl>https://github.com/wangbenchi66/Scalar-AspNetCore</PackageProjectUrl>
